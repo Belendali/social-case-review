@@ -50,19 +50,24 @@ const FTW_CSS = `
 .ftw-frame { position: relative; aspect-ratio: 16 / 9;
   width: min(800px, calc(100% - 150px));
   width: min(800px, calc(100cqw - 150px), calc(100cqh * 16 / 9)); }
-.ftw-card { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; border: 0;
+.ftw-card { position: absolute; inset: 0; border-radius: 18px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,.09);
   background: linear-gradient(165deg, rgba(255,255,255,.055) 0%, rgba(255,255,255,.018) 42%, rgba(255,255,255,.006) 100%), #0d0d11;
   opacity: 0; transform: scale(.975); pointer-events: none;
-  transition: opacity .45s ease, transform .45s cubic-bezier(.22,1,.36,1);
+  transition: opacity .45s ease, transform .45s cubic-bezier(.22,1,.36,1), box-shadow .45s ease; }
+/* the media softens at its edges; the rounded frame itself stays crisp */
+.ftw-card > img, .ftw-card > video, .ftw-ph {
   -webkit-mask-image:
-    linear-gradient(90deg, transparent 0, rgba(0,0,0,.35) 4%, rgba(0,0,0,.8) 8%, #000 13%, #000 87%, rgba(0,0,0,.8) 92%, rgba(0,0,0,.35) 96%, transparent 100%),
-    linear-gradient(180deg, transparent 0, rgba(0,0,0,.35) 5%, rgba(0,0,0,.8) 10%, #000 16%, #000 84%, rgba(0,0,0,.8) 90%, rgba(0,0,0,.35) 95%, transparent 100%);
+    linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 6%, #000 94%, transparent 100%);
   -webkit-mask-composite: source-in;
   mask-image:
-    linear-gradient(90deg, transparent 0, rgba(0,0,0,.35) 4%, rgba(0,0,0,.8) 8%, #000 13%, #000 87%, rgba(0,0,0,.8) 92%, rgba(0,0,0,.35) 96%, transparent 100%),
-    linear-gradient(180deg, transparent 0, rgba(0,0,0,.35) 5%, rgba(0,0,0,.8) 10%, #000 16%, #000 84%, rgba(0,0,0,.8) 90%, rgba(0,0,0,.35) 95%, transparent 100%);
+    linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 6%, #000 94%, transparent 100%);
   mask-composite: intersect; }
 .ftw-card.on { opacity: 1; transform: none; pointer-events: auto; }
+.ftw-card.on:hover { transform: scale(1.018);
+  box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 60px rgba(255,255,255,.05); }
 /* a soft pool of light behind the media, so the faded edge has something to sit on */
 .ftw-frame::before { content: ""; position: absolute; inset: -9%; border-radius: 50%;
   background: radial-gradient(54% 54% at 50% 50%, rgba(255,255,255,.075), rgba(255,255,255,0) 74%);
