@@ -1,0 +1,235 @@
+/* ------------------------------------------------------------------
+   Fun Things — one capture at a time, dots below to switch.
+   No canvas, no animation loop, no pointer listeners: it renders the
+   same on the Framer canvas, in preview and on the published site.
+------------------------------------------------------------------ */
+
+const FTW_FONT = "'Jost', 'Helvetica Neue', sans-serif"
+
+const FTW_CSS = `
+.ftw { position: relative; width: 100%; height: 100%; min-height: 460px; overflow: hidden;
+  background-color: #09090b; color: #fff; font-family: ${FTW_FONT};
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, rgba(255,255,255,.5), transparent),
+    radial-gradient(1px 1px at 27% 62%, rgba(255,255,255,.35), transparent),
+    radial-gradient(1px 1px at 41% 11%, rgba(255,255,255,.45), transparent),
+    radial-gradient(1px 1px at 58% 78%, rgba(255,255,255,.3), transparent),
+    radial-gradient(1px 1px at 73% 32%, rgba(255,255,255,.4), transparent),
+    radial-gradient(1px 1px at 88% 67%, rgba(255,255,255,.3), transparent),
+    radial-gradient(1.4px 1.4px at 7% 82%, rgba(255,255,255,.3), transparent),
+    radial-gradient(1.4px 1.4px at 64% 14%, rgba(255,255,255,.28), transparent),
+    radial-gradient(1px 1px at 95% 24%, rgba(255,255,255,.32), transparent),
+    radial-gradient(1px 1px at 34% 91%, rgba(255,255,255,.26), transparent);
+  background-repeat: repeat; background-size: 620px 520px; }
+.ftw * { box-sizing: border-box; }
+
+.ftw-shell { position: relative; z-index: 1; height: 100%;
+  display: flex; flex-direction: column; padding: 38px 48px 36px; }
+
+.ftw-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.ftw-head { display: flex; align-items: flex-start; gap: 22px; }
+.ftw-back { width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18);
+  display: grid; place-items: center; color: rgba(255,255,255,.46); font-size: 17px;
+  text-decoration: none; flex: 0 0 auto; }
+.ftw h1 { margin: 0; font-size: 34px; font-weight: 500; letter-spacing: -.01em; line-height: 1.1; color: #fff; }
+.ftw-sub { margin: 7px 0 0; font-style: italic; font-size: 18px; color: rgba(255,255,255,.46); }
+.ftw-soon { font-size: 12px; letter-spacing: .14em; color: rgba(255,255,255,.26);
+  padding-top: 10px; white-space: nowrap; }
+
+/* the stage: every card sits in the same place, only one is lit */
+.ftw-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center;
+  justify-content: center; gap: 24px; padding: 46px 0 34px; container-type: size; }
+.ftw-arrow { flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 50%;
+  background: transparent; color: rgba(255,255,255,.4);
+  font-family: inherit; font-size: 26px; line-height: 1; display: grid; place-items: center;
+  cursor: pointer; padding: 0; transition: color .3s, transform .3s; }
+.ftw-arrow:hover { color: #fff; }
+.ftw-arrow.prev:hover { transform: translateX(-2px); }
+.ftw-arrow.next:hover { transform: translateX(2px); }
+/* the frame keeps 16:9 and fits whichever runs out first, the width or the height */
+.ftw-frame { position: relative; aspect-ratio: 16 / 9;
+  width: min(800px, calc(100% - 150px));
+  width: min(800px, calc(100cqw - 150px), calc(100cqh * 16 / 9)); }
+.ftw-card { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; border: 0;
+  background: linear-gradient(165deg, rgba(255,255,255,.055) 0%, rgba(255,255,255,.018) 42%, rgba(255,255,255,.006) 100%), #0d0d11;
+  opacity: 0; transform: scale(.975); pointer-events: none;
+  transition: opacity .45s ease, transform .45s cubic-bezier(.22,1,.36,1);
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+  mask-composite: intersect; }
+.ftw-card.on { opacity: 1; transform: none; pointer-events: auto; }
+/* a soft pool of light behind the media, so the faded edge has something to sit on */
+.ftw-frame::before { content: ""; position: absolute; inset: -9%; border-radius: 50%;
+  background: radial-gradient(52% 52% at 50% 50%, rgba(255,255,255,.055), rgba(255,255,255,0) 72%);
+  pointer-events: none; }
+.ftw-card img, .ftw-card video { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; display: block; }
+
+.ftw-ph { position: absolute; inset: 0; display: grid; place-items: center; align-content: center;
+  gap: 10px; text-align: center; }
+.ftw-ph b { font-weight: 400; font-size: 44px; color: rgba(255,255,255,.22); line-height: 1; }
+.ftw-ph span { font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: rgba(255,255,255,.2); }
+
+.ftw-caption { position: relative; height: 88px; flex: 0 0 auto; text-align: center; }
+.ftw-cap { position: absolute; inset: 0; opacity: 0; transform: translateY(8px);
+  transition: opacity .4s ease, transform .4s cubic-bezier(.22,1,.36,1); }
+.ftw-cap.on { opacity: 1; transform: none; }
+.ftw-cap h2 { margin: 0; font-size: 23px; font-weight: 500; letter-spacing: -.01em; color: #fff; }
+.ftw-cap p { margin: 7px 0 0; font-size: 13.6px; color: rgba(255,255,255,.46); }
+.ftw-cap i { display: block; margin-top: 9px; font-style: normal; font-size: 11px;
+  letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.26); }
+
+.ftw-dots { display: flex; flex: 0 0 auto; justify-content: center; gap: 10px; }
+.ftw-dot { width: 7px; height: 7px; border-radius: 50%; border: 0; padding: 0;
+  background: rgba(255,255,255,.22); cursor: pointer; transition: background .3s, transform .3s; }
+.ftw-dot.on { background: #fff; transform: scale(1.3); }
+
+@media (max-width: 900px) {
+  .ftw-shell { padding: 24px 22px 28px; }
+  .ftw-stage { gap: 12px; }
+  .ftw-arrow { width: 36px; height: 36px; font-size: 16px; }
+  .ftw-frame { width: min(calc(100cqw - 96px), calc(100cqh * 16 / 9)); }
+  .ftw h1 { font-size: 26px; } .ftw-sub { font-size: 16px; }
+  .ftw-soon { display: none; }
+  .ftw-caption { height: 108px; }
+}
+`
+
+/**
+ * @framerSupportedLayoutWidth any
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 800
+ */
+export function FunThingsWheel(props) {
+    const {
+        heading = "Fun Things",
+        sub = "Little experiments, built for fun.",
+        soon = "MORE COMING SOON…",
+        backHref = "/",
+        items = [],
+    } = props
+
+    const [active, setActive] = useState(0)
+    const n = items.length
+    const current = Math.min(active, Math.max(0, n - 1))
+
+    function mediaFor(it, i) {
+        const video = typeof it.video === "string" ? it.video : null
+        const image =
+            typeof it.image === "string" ? it.image : it.image && it.image.src ? it.image.src : null
+        if (video) return <video src={video} muted loop playsInline autoPlay preload="auto" />
+        if (image) return <img src={image} alt={it.title || ""} />
+        return (
+            <div className="ftw-ph">
+                <b>{String(i + 1).padStart(2, "0")}</b>
+                <span>capture goes here</span>
+            </div>
+        )
+    }
+
+    return (
+        <div className="ftw">
+            <style>{FTW_CSS}</style>
+            <div className="ftw-shell">
+                <div className="ftw-top">
+                    <div className="ftw-head">
+                        <a className="ftw-back" href={backHref} aria-label="Back">
+                            ‹
+                        </a>
+                        <div>
+                            <h1>{heading}</h1>
+                            <p className="ftw-sub">{sub}</p>
+                        </div>
+                    </div>
+                    <div className="ftw-soon">{soon}</div>
+                </div>
+
+                <div className="ftw-stage">
+                    <button
+                        type="button"
+                        className="ftw-arrow prev"
+                        aria-label="Previous"
+                        onClick={() => setActive((p) => (p - 1 + n) % n)}
+                    >
+                        ‹
+                    </button>
+                    <div className="ftw-frame">
+                        {items.map((it, i) => (
+                            <div className={"ftw-card" + (i === current ? " on" : "")} key={i}>
+                                {mediaFor(it, i)}
+                            </div>
+                        ))}
+                    </div>
+                    <button
+                        type="button"
+                        className="ftw-arrow next"
+                        aria-label="Next"
+                        onClick={() => setActive((p) => (p + 1) % n)}
+                    >
+                        ›
+                    </button>
+                </div>
+
+                <div className="ftw-caption">
+                    {items.map((it, i) => (
+                        <div className={"ftw-cap" + (i === current ? " on" : "")} key={i}>
+                            <h2>{it.title}</h2>
+                            <p>{it.note}</p>
+                            <i>{it.meta}</i>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="ftw-dots">
+                    {items.map((it, i) => (
+                        <button
+                            key={i}
+                            type="button"
+                            aria-label={it.title || "item " + (i + 1)}
+                            className={"ftw-dot" + (i === current ? " on" : "")}
+                            onClick={() => setActive(i)}
+                        />
+                    ))}
+                </div>
+            </div>
+        </div>
+    )
+}
+
+FunThingsWheel.displayName = "Fun Things Wheel"
+
+addPropertyControls(FunThingsWheel, {
+    heading: { type: ControlType.String, title: "Heading", defaultValue: "Fun Things" },
+    sub: {
+        type: ControlType.String,
+        title: "Subtitle",
+        defaultValue: "Little experiments, built for fun.",
+    },
+    soon: { type: ControlType.String, title: "Top right", defaultValue: "MORE COMING SOON…" },
+    backHref: { type: ControlType.String, title: "Back link", defaultValue: "/" },
+    items: {
+        type: ControlType.Array,
+        title: "Items",
+        control: {
+            type: ControlType.Object,
+            controls: {
+                title: { type: ControlType.String, title: "Project name", defaultValue: "Untitled" },
+                note: { type: ControlType.String, title: "Description", defaultValue: "", displayTextArea: true },
+                meta: { type: ControlType.String, title: "Tag / year", defaultValue: "" },
+                video: { type: ControlType.File, title: "Video", allowedFileTypes: ["mp4", "webm", "mov"] },
+                image: { type: ControlType.ResponsiveImage, title: "Image" },
+            },
+        },
+        defaultValue: [
+            { title: "Study Room", note: "A 3D room that remembers what you were working on.", meta: "Three.js · 2026" },
+            { title: "NYC Coin Rush", note: "Night-time Manhattan, and a lot of coins to collect.", meta: "Three.js · 2026" },
+            { title: "Wanaka Cover", note: "A skill that turns a player's game into a cover.", meta: "AI skill · 2026" },
+        ],
+    },
+})
