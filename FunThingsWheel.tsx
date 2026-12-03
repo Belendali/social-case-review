@@ -459,7 +459,7 @@ function pfInstallEdgeGlow() {
     )
 }
 
-export function withEdgeGlow(Component) {
+export function withEdgeGlow(Component): ComponentType {
     return (props) => {
         useEffect(() => {
             if (RenderTarget.current() === RenderTarget.canvas) return
