@@ -675,15 +675,15 @@ function pfInstallEdgeGlow() {
     /* a project card: a Framer link big enough to be a card, sitting in
        its own layout container — that container carries the glow, because
        the card itself clips its own overflow */
-    const isCard = (el) =>
-        el &&
-        el.tagName === "A" &&
-        /(^|\s)framer-/.test(String(el.className)) &&
-        el.offsetWidth > 200 &&
-        el.offsetHeight > 120
+    const alphaOf = (c) => {
+        const m = /rgba?\(([^)]+)\)/.exec(c)
+        if (!m) return 1
+        const p = m[1].split(",").map((v) => parseFloat(v))
+        return p.length > 3 ? p[3] : 1
+    }
 
-    /* temporary: a readout in the corner saying what a hovered card
-       actually exposes, so a card that stays dark can be explained */
+    /* temporary: a readout in the corner saying what the pointer found,
+       so a card that stays dark can be explained */
     const PF_DEBUG = true
     let pfBadge = null
     const say = (text) => {
@@ -704,134 +704,134 @@ function pfInstallEdgeGlow() {
         const cs = getComputedStyle(el)
         return (
             el.tagName +
-            " ." +
-            String(el.className).slice(0, 46) +
-            "\n  size " +
+            "." +
+            String(el.className || "").slice(0, 34) +
+            " " +
             Math.round(el.offsetWidth) +
             "x" +
             Math.round(el.offsetHeight) +
-            "  --border-color " +
+            " var=" +
             (cs.getPropertyValue("--border-color").trim() || "-") +
-            "\n  border " +
+            " bd=" +
             cs.borderTopWidth +
-            " " +
+            "/" +
             cs.borderTopColor +
-            "  outline " +
+            " ol=" +
             cs.outlineWidth +
-            " " +
-            cs.outlineColor +
-            "\n  shadow " +
-            String(cs.boxShadow).slice(0, 60)
+            "/" +
+            cs.outlineColor
         )
     }
 
-    const host = (card) => {
+    /* the hover ring can be Framer's own border variable, a real border,
+       an outline or an inset shadow — take whichever the card uses */
+    const colorOf = (el) => {
+        const cs = getComputedStyle(el)
+        const radius = cs.borderTopLeftRadius || "16px"
+        const v = cs.getPropertyValue("--border-color").trim()
+        if (v && v !== "transparent" && alphaOf(v) >= 0.5)
+            return { c: v, plain: false, radius: radius }
+        const b = cs.borderTopColor
+        if (
+            b &&
+            b !== "transparent" &&
+            alphaOf(b) >= 0.5 &&
+            parseFloat(cs.borderTopWidth) > 0
+        )
+            return { c: b, plain: true, radius: radius }
+        const o = cs.outlineColor
+        if (
+            o &&
+            o !== "transparent" &&
+            alphaOf(o) >= 0.5 &&
+            parseFloat(cs.outlineWidth) > 0
+        )
+            return { c: o, plain: false, radius: radius }
+        const sh = /(rgba?\([^)]+\))[^,]*inset/.exec(cs.boxShadow || "")
+        if (sh && alphaOf(sh[1]) >= 0.5)
+            return { c: sh[1], plain: false, radius: radius }
+        return null
+    }
+
+    /* a card is a box under the pointer big enough to be one and narrower
+       than the page itself; which box in that chain carries the hover ring
+       only shows once Framer has started tweening the colour in */
+    const chainOf = (start) => {
+        const out = []
+        let el = start
+        for (let i = 0; el && i < 16 && out.length < 6; i++, el = el.parentElement) {
+            if (!el.offsetWidth) continue
+            const w = el.offsetWidth
+            const h = el.offsetHeight
+            if (w > 200 && h > 120 && w < window.innerWidth * 0.98) out.push(el)
+        }
+        return out
+    }
+
+    const hostOf = (card) => {
         const h = card.parentElement
         if (!h) return null
         if (!h.classList.contains("pf-edge-host")) {
-            if (getComputedStyle(h).position === "static") h.style.position = "relative"
+            if (getComputedStyle(h).position === "static")
+                h.style.position = "relative"
             h.classList.add("pf-edge-host")
         }
         return h
     }
 
-    /* Framer tweens --border-color in from transparent, so the first
-       non-transparent frame is a muddy near-black. Follow the value until
-       it settles, and only light up once the real colour has arrived. */
-    let pfToken = 0
-    const alphaOf = (c) => {
-        const m = /rgba?\(([^)]+)\)/.exec(c)
-        if (!m) return 1
-        const p = m[1].split(",").map((v) => parseFloat(v))
-        return p.length > 3 ? p[3] : 1
+    let active = null
+    const clear = () => {
+        if (!active) return
+        active.host.classList.remove("pf-on")
+        if (active.dim) active.dim.classList.remove("pf-dim", "pf-dim-border")
+        active = null
     }
 
-    /* the hover colour sits on the card on most cards, but on some it is
-       an element inside the card that draws the border instead, so look at
-       both and remember which one to dim while the head is travelling */
-    const ringCandidates = (card) => {
-        const out = [card]
-        if (card.parentElement) out.push(card.parentElement)
-        const r = card.getBoundingClientRect()
-        const inner = card.querySelectorAll('[data-border="true"], [style*="border"]')
-        for (let i = 0; i < inner.length && out.length < 6; i++) {
-            const b = inner[i].getBoundingClientRect()
-            if (Math.abs(b.width - r.width) < 8 && Math.abs(b.height - r.height) < 8)
-                out.push(inner[i])
-        }
-        return out
-    }
-
-    const readRing = (card) => {
-        const els = ringCandidates(card)
-        for (let i = 0; i < els.length; i++) {
-            const cs = getComputedStyle(els[i])
-            const v = cs.getPropertyValue("--border-color").trim()
-            if (v && v !== "transparent" && alphaOf(v) >= 0.5)
-                return { c: v, el: els[i], plain: false }
-            const b = cs.borderTopColor
-            if (
-                b &&
-                b !== "transparent" &&
-                alphaOf(b) >= 0.5 &&
-                parseFloat(cs.borderTopWidth) > 0
-            )
-                return { c: b, el: els[i], plain: true }
-            const o = cs.outlineColor
-            if (
-                o &&
-                o !== "transparent" &&
-                alphaOf(o) >= 0.5 &&
-                parseFloat(cs.outlineWidth) > 0
-            )
-                return { c: o, el: els[i], plain: false }
-            const sh = /(rgba?\([^)]+\))[^,]*inset/.exec(cs.boxShadow || "")
-            if (sh && alphaOf(sh[1]) >= 0.5)
-                return { c: sh[1], el: els[i], plain: false }
-        }
-        return null
-    }
-
-    const undim = (h) => {
-        if (!h.pfDim) return
-        h.pfDim.classList.remove("pf-dim", "pf-dim-border")
-        h.pfDim = null
-    }
-
-    const sync = (card, h) => {
-        const mine = ++pfToken
-        h.pfToken = mine
-        let last = null
-        let stable = 0
+    let token = 0
+    const watch = (chain) => {
+        const mine = ++token
         let frames = 0
         let lit = false
+        let last = null
+        let stable = 0
         const step = () => {
-            if (h.pfToken !== mine) return
-            const hit = readRing(card)
-            const c = hit ? hit.c : ""
-            h.style.setProperty(
-                "--pf-edge-radius",
-                getComputedStyle(card).borderTopLeftRadius || "16px"
-            )
-            if (hit) {
-                h.style.setProperty("--pf-edge-color", hit.c)
-                if (h.pfDim && h.pfDim !== hit.el) undim(h)
-                hit.el.classList.add("pf-dim")
-                if (hit.plain) hit.el.classList.add("pf-dim-border")
-                h.pfDim = hit.el
-                h.classList.add("pf-on")
-                lit = true
+            if (token !== mine) return
+            let found = null
+            for (let i = 0; i < chain.length && !found; i++) {
+                const hit = colorOf(chain[i])
+                if (hit) found = { el: chain[i], hit: hit }
             }
-            if (c === last) stable++
+            if (found) {
+                const h = hostOf(found.el)
+                if (h) {
+                    if (active && active.dim && active.dim !== found.el)
+                        active.dim.classList.remove("pf-dim", "pf-dim-border")
+                    h.style.setProperty("--pf-edge-color", found.hit.c)
+                    h.style.setProperty("--pf-edge-radius", found.hit.radius)
+                    found.el.classList.add("pf-dim")
+                    if (found.hit.plain) found.el.classList.add("pf-dim-border")
+                    h.classList.add("pf-on")
+                    active = { card: found.el, host: h, dim: found.el }
+                    lit = true
+                }
+            }
+            const now = found ? found.hit.c : ""
+            if (now === last) stable++
             else {
                 stable = 0
-                last = c
+                last = now
             }
             frames++
             /* the value sits at transparent for a beat before Framer starts
                the tween, so a steady reading only ends the watch once the
                real colour has actually arrived */
             if (frames < 150 && (!lit || stable < 10)) requestAnimationFrame(step)
+            else
+                say(
+                    (lit ? "lit " + last : "NO RING after " + frames + " frames") +
+                        "\n" +
+                        chain.map(describe).join("\n")
+                )
         }
         step()
     }
@@ -839,29 +839,12 @@ function pfInstallEdgeGlow() {
     document.addEventListener(
         "pointerover",
         (e) => {
-            const card = e.target && e.target.closest ? e.target.closest("a") : null
-            if (!isCard(card)) {
-                let big = e.target
-                while (big && !(big.offsetWidth > 200 && big.offsetHeight > 120))
-                    big = big.parentElement
-                say("no card under pointer\n" + describe(big))
-                return
-            }
-            const h = host(card)
-            if (h) sync(card, h)
-            setTimeout(() => {
-                const hit = readRing(card)
-                say(
-                    "card " +
-                        describe(card) +
-                        "\nparent " +
-                        describe(card.parentElement) +
-                        "\nring " +
-                        (hit ? hit.c + " on " + hit.el.tagName : "NOT FOUND") +
-                        "  on=" +
-                        h.classList.contains("pf-on")
-                )
-            }, 700)
+            const chain = chainOf(e.target)
+            if (!chain.length) return
+            if (active && chain.indexOf(active.card) >= 0) return
+            token++
+            clear()
+            watch(chain)
         },
         true
     )
@@ -869,15 +852,10 @@ function pfInstallEdgeGlow() {
     document.addEventListener(
         "pointerout",
         (e) => {
-            const card = e.target && e.target.closest ? e.target.closest("a") : null
-            if (!isCard(card)) return
-            if (e.relatedTarget && card.contains(e.relatedTarget)) return
-            const h = card.parentElement
-            if (h) {
-                h.pfToken = -1
-                h.classList.remove("pf-on")
-                undim(h)
-            }
+            if (!active) return
+            if (e.relatedTarget && active.card.contains(e.relatedTarget)) return
+            token++
+            clear()
         },
         true
     )
