@@ -174,25 +174,7 @@ export function FunThingsWheel(props) {
             <div className="ftw-shell">
                 <div className="ftw-top">
                     <div className="ftw-head">
-                        <a
-                            className="ftw-back"
-                            href={backHref}
-                            aria-label="Back"
-                            onClick={(e) => {
-                                if (
-                                    typeof window === "undefined" ||
-                                    RenderTarget.current() === RenderTarget.canvas
-                                )
-                                    return
-                                // In the Framer preview the site is not served
-                                // from the host root, so a bare "/" 404s. Step
-                                // back through history when we can.
-                                if (window.history.length > 1) {
-                                    e.preventDefault()
-                                    window.history.back()
-                                }
-                            }}
-                        >
+                        <a className="ftw-back" href={backHref} aria-label="Back">
                             ‹
                         </a>
                     </div>
