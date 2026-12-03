@@ -355,41 +355,51 @@ const PF_EDGE_CSS = `
 
 .pf-edge-host::before, .pf-edge-host::after {
   content: ""; position: absolute; pointer-events: none; opacity: 0;
-  transition: opacity .45s ease;
-  animation: pf-edge-orbit var(--pf-edge-speed, 3.6s) linear infinite;
+  transition: opacity .4s ease;
+  animation: pf-edge-orbit var(--pf-edge-speed, 3s) linear infinite;
 }
-/* the soft bloom that spills outside the card */
+/* the soft bloom that spills outside the card, travelling with the head */
 .pf-edge-host::before {
-  inset: calc(var(--pf-edge-bloom, 14px) * -1);
-  border-radius: calc(var(--pf-edge-radius, 16px) + var(--pf-edge-bloom, 14px));
+  inset: calc(var(--pf-edge-bloom, 16px) * -1);
+  border-radius: calc(var(--pf-edge-radius, 16px) + var(--pf-edge-bloom, 16px));
   background: conic-gradient(from var(--pf-edge-angle),
-    transparent 0 2%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 55%, transparent) 8%,
-    var(--pf-edge-color, #fff) 14%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 60%, white) 18%,
-    transparent 30%);
-  filter: blur(18px);
+    transparent 0 1%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 30%, transparent) 4%,
+    var(--pf-edge-color, #fff) 7%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 45%, transparent) 11%,
+    transparent 18%);
+  filter: blur(16px);
 }
 /* the crisp head of the light, masked down to the border ring itself */
 .pf-edge-host::after {
   inset: -1.5px; padding: 1.5px;
   border-radius: calc(var(--pf-edge-radius, 16px) + 1.5px);
   background: conic-gradient(from var(--pf-edge-angle),
-    transparent 0 4%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 45%, transparent) 9%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 70%, white) 14%,
-    transparent 22%);
+    transparent 0 1%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 45%, transparent) 3.5%,
+    color-mix(in srgb, white 65%, var(--pf-edge-color, #fff)) 6%,
+    var(--pf-edge-color, #fff) 8.5%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 35%, transparent) 13%,
+    transparent 20%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
-  filter: blur(.6px);
+  filter: blur(.5px);
 }
-.pf-edge-host.pf-on::before { opacity: .95; }
+.pf-edge-host.pf-on::before { opacity: 1; }
 .pf-edge-host.pf-on::after { opacity: 1; }
+
+/* Framer's own flat hover border stays, but drops back to a dim base ring
+   so the travelling head reads as the bright part of the edge */
+.pf-edge-host.pf-on > a[data-border="true"]::after {
+  opacity: .3;
+  transition: opacity .4s ease;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .pf-edge-host::before, .pf-edge-host::after { animation: none; }
+  .pf-edge-host.pf-on > a[data-border="true"]::after { opacity: 1; }
 }
 `
 
