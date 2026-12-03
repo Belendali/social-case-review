@@ -736,15 +736,21 @@ function pfInstallEdgeGlow() {
             b &&
             b !== "transparent" &&
             alphaOf(b) >= 0.5 &&
-            parseFloat(cs.borderTopWidth) > 0
+            parseFloat(cs.borderTopWidth) > 0 &&
+            cs.borderTopStyle &&
+            cs.borderTopStyle !== "none"
         )
             return { c: b, plain: true, radius: radius }
+        /* a width on its own means nothing: an outline that is styled
+           "none" still reports one, and its colour is plain black */
         const o = cs.outlineColor
         if (
             o &&
             o !== "transparent" &&
             alphaOf(o) >= 0.5 &&
-            parseFloat(cs.outlineWidth) > 0
+            parseFloat(cs.outlineWidth) > 0 &&
+            cs.outlineStyle &&
+            cs.outlineStyle !== "none"
         )
             return { c: o, plain: false, radius: radius }
         const sh = /(rgba?\([^)]+\))[^,]*inset/.exec(cs.boxShadow || "")
