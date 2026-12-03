@@ -1,15 +1,63 @@
 /* ------------------------------------------------------------------
-   Fun Things — one capture at a time, dots below to switch.
-   No canvas, no animation loop, no pointer listeners: it renders the
-   same on the Framer canvas, in preview and on the published site.
+   Fun Things — a sliding reel. Cards travel left and right; the one in
+   the middle grows and sharpens, the ones beside it shrink and blur.
+   Drag, arrows and dots all drive the same position.
 ------------------------------------------------------------------ */
 
 const FTW_FONT = "'Jost', 'Helvetica Neue', sans-serif"
 
+/* fallback tints for the backdrop glow, one per card, when an item
+   carries no colour of its own */
+const FTW_TINTS = ["#7b5cff", "#4b6bff", "#9a5cff", "#3f7fff", "#6a4bd6"]
+
+/* a grain plate: static film noise, the texture the whole backdrop sits under */
+const FTW_GRAIN =
+    "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>\")"
+
 const FTW_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600&display=swap');
 .ftw { position: relative; width: 100%; height: 100%; min-height: 460px; overflow: hidden;
-  background-color: #09090b; color: #fff; font-family: ${FTW_FONT};
+  background-color: #07070b; color: #fff; font-family: ${FTW_FONT};
+  --mx: .5; --my: .42; --tint: #7b5cff; }
+.ftw * { box-sizing: border-box; }
+
+/* ---------- backdrop ---------- */
+/* big soft pools of colour, drifting on their own and leaning towards
+   the pointer; the tint follows whichever card is in the middle */
+.ftw-bg { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ftw-bg i { position: absolute; display: block; border-radius: 50%;
+  filter: blur(90px); will-change: transform;
+  transition: background 1.1s ease, opacity 1.1s ease; }
+.ftw-bg .b1 { width: 70%; height: 86%; left: -20%; top: -30%; opacity: .5;
+  background: radial-gradient(circle at 50% 50%, var(--tint), transparent 68%);
+  transform: translate(calc((var(--mx) - .5) * -46px), calc((var(--my) - .5) * -34px));
+  animation: ftw-drift-a 19s ease-in-out infinite alternate; }
+.ftw-bg .b2 { width: 62%; height: 76%; right: -22%; bottom: -30%; opacity: .4;
+  background: radial-gradient(circle at 50% 50%, var(--tint), transparent 70%);
+  transform: translate(calc((var(--mx) - .5) * 38px), calc((var(--my) - .5) * 28px));
+  animation: ftw-drift-b 23s ease-in-out infinite alternate; }
+/* the one that actually follows the cursor */
+.ftw-bg .b3 { width: 46%; height: 54%; opacity: .34;
+  left: calc(var(--mx) * 100%); top: calc(var(--my) * 100%);
+  margin: -27% 0 0 -23%;
+  background: radial-gradient(circle at 50% 50%, var(--tint), transparent 66%);
+  transition: background 1.1s ease, left .5s cubic-bezier(.22,1,.36,1), top .5s cubic-bezier(.22,1,.36,1); }
+@keyframes ftw-drift-a {
+  from { margin: 0 0 0 0; } to { margin: 5% 0 0 4%; } }
+@keyframes ftw-drift-b {
+  from { margin: 0 0 0 0; } to { margin: -4% 0 0 -5%; } }
+
+/* a thin wash so the pools never read as flat colour */
+.ftw-veil { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 46%, rgba(7,7,11,0) 0%, rgba(7,7,11,.55) 62%, rgba(7,7,11,.86) 100%); }
+
+/* the grain plate */
+.ftw-grain { position: absolute; inset: 0; pointer-events: none; opacity: .14;
+  mix-blend-mode: overlay;
+  background-image: ${FTW_GRAIN}; background-size: 180px 180px; background-repeat: repeat; }
+
+/* the star field that was already here */
+.ftw-stars { position: absolute; inset: 0; pointer-events: none;
   background-image:
     radial-gradient(1px 1px at 12% 18%, rgba(255,255,255,.5), transparent),
     radial-gradient(1px 1px at 27% 62%, rgba(255,255,255,.35), transparent),
@@ -21,9 +69,11 @@ const FTW_CSS = `
     radial-gradient(1.4px 1.4px at 64% 14%, rgba(255,255,255,.28), transparent),
     radial-gradient(1px 1px at 95% 24%, rgba(255,255,255,.32), transparent),
     radial-gradient(1px 1px at 34% 91%, rgba(255,255,255,.26), transparent);
-  background-repeat: repeat; background-size: 620px 520px; }
-.ftw * { box-sizing: border-box; }
+  background-repeat: repeat; background-size: 620px 520px;
+  transform: translate(calc((var(--mx) - .5) * 14px), calc((var(--my) - .5) * 10px));
+  transition: transform .6s cubic-bezier(.22,1,.36,1); }
 
+/* ---------- layout ---------- */
 .ftw-shell { position: relative; z-index: 1; height: 100%;
   display: flex; flex-direction: column; padding: 38px 48px 36px; }
 
@@ -38,7 +88,6 @@ const FTW_CSS = `
   letter-spacing: .04em; line-height: 1.15; color: rgba(255,255,255,.88); }
 .ftw h1 span { display: inline-block; white-space: pre; will-change: transform, opacity, filter;
   transition: transform .5s cubic-bezier(.22,1,.36,1), opacity .5s ease, filter .5s ease, color .5s ease; }
-/* hover: the characters loosen, thin out and blur a little, like the type is coming apart */
 .ftw-title:hover h1 { color: #fff; }
 .ftw-title:hover h1 span {
   transform: translate(var(--dx), var(--dy)) rotate(var(--r));
@@ -48,27 +97,33 @@ const FTW_CSS = `
 .ftw-soon { justify-self: end; font-size: 12px; letter-spacing: .14em; color: rgba(255,255,255,.26);
   padding-top: 10px; white-space: nowrap; }
 
-/* the stage: every card sits in the same place, only one is lit */
+/* ---------- the reel ---------- */
 .ftw-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center;
   justify-content: center; gap: 24px; padding: 46px 0 34px; container-type: size; }
 .ftw-arrow { flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 50%;
   background: transparent; color: rgba(255,255,255,.4);
   font-family: inherit; font-size: 26px; line-height: 1; display: grid; place-items: center;
-  cursor: pointer; padding: 0; transition: color .3s, transform .3s; }
+  cursor: pointer; padding: 0; transition: color .3s, transform .3s; z-index: 3; }
 .ftw-arrow:hover { color: #fff; }
 .ftw-arrow.prev:hover { transform: translateX(-2px); }
 .ftw-arrow.next:hover { transform: translateX(2px); }
-/* the frame keeps 16:9 and fits whichever runs out first, the width or the height */
+
 .ftw-frame { position: relative; aspect-ratio: 16 / 9;
   width: min(800px, calc(100% - 150px));
-  width: min(800px, calc(100cqw - 150px), calc(100cqh * 16 / 9)); }
+  width: min(800px, calc(100cqw - 150px), calc(100cqh * 16 / 9));
+  touch-action: pan-y; cursor: grab; }
+.ftw-frame.grabbing { cursor: grabbing; }
+
 .ftw-card { position: absolute; inset: 0; border-radius: 18px; overflow: hidden;
   display: block; color: inherit; text-decoration: none;
   border: 1px solid rgba(255,255,255,.09);
   background: linear-gradient(165deg, rgba(255,255,255,.055) 0%, rgba(255,255,255,.018) 42%, rgba(255,255,255,.006) 100%), #0d0d11;
-  opacity: 0; transform: scale(.975); pointer-events: none;
-  transition: opacity .45s ease, transform .45s cubic-bezier(.22,1,.36,1), box-shadow .45s ease; }
-/* the media softens at its edges; the rounded frame itself stays crisp */
+  will-change: transform, filter, opacity;
+  transition: transform .62s cubic-bezier(.22,1,.36,1), filter .62s ease,
+              opacity .52s ease, box-shadow .45s ease; }
+/* while a finger or the mouse is down the cards track it with no easing */
+.ftw-frame.grabbing .ftw-card { transition: none; }
+
 .ftw-card > img, .ftw-card > video, .ftw-ph {
   -webkit-mask-image:
     linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
@@ -78,11 +133,12 @@ const FTW_CSS = `
     linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
     linear-gradient(180deg, transparent 0, #000 6%, #000 94%, transparent 100%);
   mask-composite: intersect; }
-.ftw-card.on { opacity: 1; transform: none; pointer-events: auto; }
 a.ftw-card.on { cursor: pointer; }
-.ftw-card.on:hover { transform: scale(1.018);
-  box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 60px rgba(255,255,255,.05); }
-/* a soft pool of light behind the media, so the faded edge has something to sit on */
+.ftw-card.on { box-shadow: 0 34px 90px rgba(0,0,0,.55); }
+.ftw-frame:not(.grabbing) .ftw-card.on:hover {
+  box-shadow: 0 34px 90px rgba(0,0,0,.55), 0 0 70px rgba(255,255,255,.06); }
+
+/* a soft pool of light behind the middle card */
 .ftw-frame::before { content: ""; position: absolute; inset: -9%; border-radius: 50%;
   background: radial-gradient(54% 54% at 50% 50%, rgba(255,255,255,.075), rgba(255,255,255,0) 74%);
   pointer-events: none; }
@@ -117,7 +173,14 @@ a.ftw-card.on { cursor: pointer; }
   .ftw-soon { display: none; }
   .ftw-caption { height: 108px; }
 }
+@media (prefers-reduced-motion: reduce) {
+  .ftw-bg i { animation: none; }
+  .ftw-card { transition: opacity .3s ease; }
+}
 `
+
+/* how far a neighbour sits from the middle, as a share of the frame width */
+const FTW_GAP = 0.86
 
 /**
  * @framerSupportedLayoutWidth any
@@ -155,6 +218,112 @@ export function FunThingsWheel(props) {
 
     const n = items.length
     const current = Math.min(active, Math.max(0, n - 1))
+
+    /* ---------- the backdrop follows the pointer ---------- */
+    const rootRef = useRef(null)
+    useEffect(() => {
+        if (onCanvas) return
+        const el = rootRef.current
+        if (!el) return
+        let frame = 0
+        const move = (e) => {
+            if (frame) return
+            frame = requestAnimationFrame(() => {
+                frame = 0
+                const r = el.getBoundingClientRect()
+                if (!r.width || !r.height) return
+                el.style.setProperty("--mx", ((e.clientX - r.left) / r.width).toFixed(3))
+                el.style.setProperty("--my", ((e.clientY - r.top) / r.height).toFixed(3))
+            })
+        }
+        const leave = () => {
+            el.style.setProperty("--mx", "0.5")
+            el.style.setProperty("--my", "0.42")
+        }
+        el.addEventListener("pointermove", move)
+        el.addEventListener("pointerleave", leave)
+        return () => {
+            if (frame) cancelAnimationFrame(frame)
+            el.removeEventListener("pointermove", move)
+            el.removeEventListener("pointerleave", leave)
+        }
+    }, [onCanvas])
+
+    /* the glow takes its colour from whichever card is in the middle */
+    const picked = String((items[current] && items[current].tint) || "").trim()
+    const blank = !picked || /^transparent$/i.test(picked) || /,\s*0\s*\)$/.test(picked)
+    const tint = blank ? FTW_TINTS[current % FTW_TINTS.length] : picked
+
+    /* ---------- drag to slide ---------- */
+    const frameRef = useRef(null)
+    const dragRef = useRef({ id: null, x0: 0, w: 1, moved: 0 })
+    const [dx, setDx] = useState(0)
+    const [grabbing, setGrabbing] = useState(false)
+
+    function onDown(e) {
+        if (onCanvas || n <= 1) return
+        const el = frameRef.current
+        if (!el) return
+        dragRef.current = {
+            id: e.pointerId,
+            x0: e.clientX,
+            w: el.offsetWidth || 1,
+            moved: 0,
+        }
+        setGrabbing(true)
+        try {
+            el.setPointerCapture(e.pointerId)
+        } catch (err) {}
+    }
+    function onMove(e) {
+        const d = dragRef.current
+        if (d.id !== e.pointerId) return
+        const delta = e.clientX - d.x0
+        d.moved = Math.max(d.moved, Math.abs(delta))
+        setDx(delta)
+    }
+    function onUp(e) {
+        const d = dragRef.current
+        if (d.id !== e.pointerId) return
+        const delta = e.clientX - d.x0
+        dragRef.current = { id: null, x0: 0, w: 1, moved: d.moved }
+        setGrabbing(false)
+        setDx(0)
+        if (Math.abs(delta) > d.w * 0.12) {
+            setActive((p) => (delta < 0 ? (p + 1) % n : (p - 1 + n) % n))
+        }
+    }
+    /* a drag that ends on a card must not count as a click through to it */
+    function onCardClick(e) {
+        if (dragRef.current.moved > 6) {
+            e.preventDefault()
+            e.stopPropagation()
+        }
+    }
+
+    /* where a card sits right now, in cards away from the middle;
+       fractional while a drag is in flight */
+    function posOf(i) {
+        let d = i - current
+        if (n > 2) {
+            const half = n / 2
+            if (d > half) d -= n
+            if (d < -half) d += n
+        }
+        const w = (frameRef.current && frameRef.current.offsetWidth) || dragRef.current.w || 1
+        return d + dx / (w * FTW_GAP)
+    }
+
+    function cardStyle(p) {
+        const a = Math.min(Math.abs(p), 1)
+        return {
+            transform: "translate3d(" + (p * FTW_GAP * 100).toFixed(2) + "%,0,0) scale(" + (1 - a * 0.22).toFixed(3) + ")",
+            filter: "blur(" + (a * 2.6).toFixed(2) + "px) brightness(" + (1 - a * 0.4).toFixed(3) + ")",
+            opacity: Math.abs(p) > 1.4 ? 0 : (1 - a * 0.55).toFixed(3),
+            zIndex: 10 - Math.round(a * 9),
+            pointerEvents: Math.abs(p) < 0.5 ? "auto" : "none",
+        }
+    }
 
     /* only the card on screen plays; when its video ends, move to the next one */
     const videoRefs = useRef({})
@@ -197,7 +366,7 @@ export function FunThingsWheel(props) {
                     }}
                 />
             )
-        if (image) return <img src={image} alt={it.title || ""} />
+        if (image) return <img src={image} alt={it.title || ""} draggable={false} />
         return (
             <div className="ftw-ph">
                 <b>{String(i + 1).padStart(2, "0")}</b>
@@ -207,8 +376,17 @@ export function FunThingsWheel(props) {
     }
 
     return (
-        <div className="ftw">
+        <div className="ftw" ref={rootRef} style={{ "--tint": tint }}>
             <style>{FTW_CSS}</style>
+            <div className="ftw-bg">
+                <i className="b1" />
+                <i className="b2" />
+                <i className="b3" />
+            </div>
+            <div className="ftw-veil" />
+            <div className="ftw-stars" />
+            <div className="ftw-grain" />
+
             <div className="ftw-shell">
                 <div className="ftw-top">
                     <div className="ftw-head">
@@ -240,13 +418,22 @@ export function FunThingsWheel(props) {
                     >
                         ‹
                     </button>
-                    <div className="ftw-frame">
+                    <div
+                        className={"ftw-frame" + (grabbing ? " grabbing" : "")}
+                        ref={frameRef}
+                        onPointerDown={onDown}
+                        onPointerMove={onMove}
+                        onPointerUp={onUp}
+                        onPointerCancel={onUp}
+                    >
                         {items.map((it, i) => {
+                            const p = posOf(i)
                             const cls = "ftw-card" + (i === current ? " on" : "")
+                            const style = cardStyle(p)
                             const href = (it.href || "").trim()
                             if (!href)
                                 return (
-                                    <div className={cls} key={i}>
+                                    <div className={cls} key={i} style={style}>
                                         {mediaFor(it, i)}
                                     </div>
                                 )
@@ -255,7 +442,10 @@ export function FunThingsWheel(props) {
                                 <a
                                     className={cls}
                                     key={i}
+                                    style={style}
                                     href={href}
+                                    onClick={onCardClick}
+                                    draggable={false}
                                     aria-label={it.title || "item " + (i + 1)}
                                     target={external ? "_blank" : undefined}
                                     rel={external ? "noopener noreferrer" : undefined}
@@ -326,6 +516,13 @@ addPropertyControls(FunThingsWheel, {
                     title: "Link",
                     defaultValue: "",
                     placeholder: "/page or https://…",
+                },
+                tint: {
+                    type: ControlType.Color,
+                    title: "Glow",
+                    optional: true,
+                    defaultValue: "#7b5cff",
+                    description: "Backdrop colour while this card is in the middle",
                 },
                 video: { type: ControlType.File, title: "Video", allowedFileTypes: ["mp4", "webm", "mov"] },
                 image: { type: ControlType.ResponsiveImage, title: "Image" },
