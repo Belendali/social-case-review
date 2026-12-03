@@ -1,0 +1,528 @@
+/* ------------------------------------------------------------------
+   Fun Things — one capture at a time, dots below to switch.
+   No canvas, no animation loop, no pointer listeners: it renders the
+   same on the Framer canvas, in preview and on the published site.
+------------------------------------------------------------------ */
+
+const FTW_FONT = "'Jost', 'Helvetica Neue', sans-serif"
+
+const FTW_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600&display=swap');
+.ftw { position: relative; width: 100%; height: 100%; min-height: 460px; overflow: hidden;
+  background-color: #09090b; color: #fff; font-family: ${FTW_FONT};
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, rgba(255,255,255,.5), transparent),
+    radial-gradient(1px 1px at 27% 62%, rgba(255,255,255,.35), transparent),
+    radial-gradient(1px 1px at 41% 11%, rgba(255,255,255,.45), transparent),
+    radial-gradient(1px 1px at 58% 78%, rgba(255,255,255,.3), transparent),
+    radial-gradient(1px 1px at 73% 32%, rgba(255,255,255,.4), transparent),
+    radial-gradient(1px 1px at 88% 67%, rgba(255,255,255,.3), transparent),
+    radial-gradient(1.4px 1.4px at 7% 82%, rgba(255,255,255,.3), transparent),
+    radial-gradient(1.4px 1.4px at 64% 14%, rgba(255,255,255,.28), transparent),
+    radial-gradient(1px 1px at 95% 24%, rgba(255,255,255,.32), transparent),
+    radial-gradient(1px 1px at 34% 91%, rgba(255,255,255,.26), transparent);
+  background-repeat: repeat; background-size: 620px 520px; }
+.ftw * { box-sizing: border-box; }
+
+.ftw-shell { position: relative; z-index: 1; height: 100%;
+  display: flex; flex-direction: column; padding: 38px 48px 36px; }
+
+.ftw-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 24px; }
+.ftw-title { position: relative; text-align: center; }
+.ftw-title h1 { cursor: default; }
+.ftw-head { justify-self: start; }
+.ftw-back { width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18);
+  display: grid; place-items: center; color: rgba(255,255,255,.46); font-size: 17px;
+  text-decoration: none; flex: 0 0 auto; }
+.ftw h1 { margin: 0; font-family: "Pixelify Sans", "Jost", monospace; font-size: 26px; font-weight: 500;
+  letter-spacing: .04em; line-height: 1.15; color: rgba(255,255,255,.88); }
+.ftw h1 span { display: inline-block; white-space: pre; will-change: transform, opacity, filter;
+  transition: transform .5s cubic-bezier(.22,1,.36,1), opacity .5s ease, filter .5s ease, color .5s ease; }
+/* hover: the characters loosen, thin out and blur a little, like the type is coming apart */
+.ftw-title:hover h1 { color: #fff; }
+.ftw-title:hover h1 span {
+  transform: translate(var(--dx), var(--dy)) rotate(var(--r));
+  opacity: var(--o);
+  filter: blur(var(--b)); }
+.ftw-sub { margin: 7px 0 0; font-style: italic; font-size: 18px; color: rgba(255,255,255,.46); }
+.ftw-soon { justify-self: end; font-size: 12px; letter-spacing: .14em; color: rgba(255,255,255,.26);
+  padding-top: 10px; white-space: nowrap; }
+
+/* the stage: every card sits in the same place, only one is lit */
+.ftw-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center;
+  justify-content: center; gap: 24px; padding: 46px 0 34px; container-type: size; }
+.ftw-arrow { flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 50%;
+  background: transparent; color: rgba(255,255,255,.4);
+  font-family: inherit; font-size: 26px; line-height: 1; display: grid; place-items: center;
+  cursor: pointer; padding: 0; transition: color .3s, transform .3s; }
+.ftw-arrow:hover { color: #fff; }
+.ftw-arrow.prev:hover { transform: translateX(-2px); }
+.ftw-arrow.next:hover { transform: translateX(2px); }
+/* the frame keeps 16:9 and fits whichever runs out first, the width or the height */
+.ftw-frame { position: relative; aspect-ratio: 16 / 9;
+  width: min(800px, calc(100% - 150px));
+  width: min(800px, calc(100cqw - 150px), calc(100cqh * 16 / 9)); }
+.ftw-card { position: absolute; inset: 0; border-radius: 18px; overflow: hidden;
+  display: block; color: inherit; text-decoration: none;
+  border: 1px solid rgba(255,255,255,.09);
+  background: linear-gradient(165deg, rgba(255,255,255,.055) 0%, rgba(255,255,255,.018) 42%, rgba(255,255,255,.006) 100%), #0d0d11;
+  opacity: 0; transform: scale(.975); pointer-events: none;
+  transition: opacity .45s ease, transform .45s cubic-bezier(.22,1,.36,1), box-shadow .45s ease; }
+/* the media softens at its edges; the rounded frame itself stays crisp */
+.ftw-card > img, .ftw-card > video, .ftw-ph {
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+  mask-composite: intersect; }
+.ftw-card.on { opacity: 1; transform: none; pointer-events: auto; }
+a.ftw-card.on { cursor: pointer; }
+.ftw-card.on:hover { transform: scale(1.018);
+  box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 60px rgba(255,255,255,.05); }
+/* a soft pool of light behind the media, so the faded edge has something to sit on */
+.ftw-frame::before { content: ""; position: absolute; inset: -9%; border-radius: 50%;
+  background: radial-gradient(54% 54% at 50% 50%, rgba(255,255,255,.075), rgba(255,255,255,0) 74%);
+  pointer-events: none; }
+.ftw-card img, .ftw-card video { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; display: block; }
+
+.ftw-ph { position: absolute; inset: 0; display: grid; place-items: center; align-content: center;
+  gap: 10px; text-align: center; }
+.ftw-ph b { font-weight: 400; font-size: 44px; color: rgba(255,255,255,.22); line-height: 1; }
+.ftw-ph span { font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: rgba(255,255,255,.2); }
+
+.ftw-caption { position: relative; height: 88px; flex: 0 0 auto; text-align: center; }
+.ftw-cap { position: absolute; inset: 0; opacity: 0; transform: translateY(8px);
+  transition: opacity .4s ease, transform .4s cubic-bezier(.22,1,.36,1); }
+.ftw-cap.on { opacity: 1; transform: none; }
+.ftw-cap h2 { margin: 0; font-size: 23px; font-weight: 500; letter-spacing: -.01em; color: #fff; }
+.ftw-cap p { margin: 7px 0 0; font-size: 13.6px; color: rgba(255,255,255,.46); }
+.ftw-cap i { display: block; margin-top: 9px; font-style: normal; font-size: 11px;
+  letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.26); }
+
+.ftw-dots { display: flex; flex: 0 0 auto; justify-content: center; gap: 10px; }
+.ftw-dot { width: 7px; height: 7px; border-radius: 50%; border: 0; padding: 0;
+  background: rgba(255,255,255,.22); cursor: pointer; transition: background .3s, transform .3s; }
+.ftw-dot.on { background: #fff; transform: scale(1.3); }
+
+@media (max-width: 900px) {
+  .ftw-shell { padding: 24px 22px 28px; }
+  .ftw-stage { gap: 12px; }
+  .ftw-arrow { width: 36px; height: 36px; font-size: 16px; }
+  .ftw-frame { width: min(calc(100cqw - 96px), calc(100cqh * 16 / 9)); }
+  .ftw h1 { font-size: 20px; } .ftw-sub { font-size: 16px; }
+  .ftw-soon { display: none; }
+  .ftw-caption { height: 108px; }
+}
+`
+
+/**
+ * @framerSupportedLayoutWidth any
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 800
+ */
+export function FunThingsWheel(props) {
+    const {
+        heading = "Fun Things",
+        sub = "Little experiments, built for fun.",
+        soon = "MORE COMING SOON…",
+        backHref = "/",
+        items = [],
+    } = props
+
+    const onCanvas = RenderTarget.current() === RenderTarget.canvas
+    const [active, setActive] = useState(0)
+
+    /* a small, stable drift per character — worked out once, animated by CSS */
+    const driftRef = useRef({})
+    function drift(i) {
+        if (!driftRef.current[i]) {
+            const r = (n) => (Math.random() - 0.5) * n
+            driftRef.current[i] = {
+                "--dx": r(14).toFixed(2) + "px",
+                "--dy": r(12).toFixed(2) + "px",
+                "--r": r(10).toFixed(2) + "deg",
+                "--o": (0.28 + Math.random() * 0.45).toFixed(2),
+                "--b": (Math.random() * 1.1).toFixed(2) + "px",
+            }
+        }
+        return driftRef.current[i]
+    }
+
+    const n = items.length
+    const current = Math.min(active, Math.max(0, n - 1))
+
+    /* only the card on screen plays; when its video ends, move to the next one */
+    const videoRefs = useRef({})
+    useEffect(() => {
+        Object.keys(videoRefs.current).forEach((k) => {
+            const el = videoRefs.current[k]
+            if (!el) return
+            if (Number(k) === current) {
+                try {
+                    el.currentTime = 0
+                } catch (e) {}
+                const p = el.play()
+                if (p && p.catch) p.catch(() => {})
+            } else {
+                el.pause()
+            }
+        })
+    }, [current, n])
+
+    function mediaFor(it, i) {
+        const video = typeof it.video === "string" ? it.video : null
+        const image =
+            typeof it.image === "string" ? it.image : it.image && it.image.src ? it.image.src : null
+        if (video)
+            return (
+                <video
+                    ref={(el) => {
+                        videoRefs.current[i] = el
+                    }}
+                    src={video}
+                    muted
+                    playsInline
+                    autoPlay={i === current}
+                    preload="auto"
+                    /* on the canvas it just loops, so the editor never cycles on its own */
+                    loop={onCanvas || n <= 1}
+                    onEnded={() => {
+                        if (onCanvas || n <= 1 || i !== current) return
+                        setActive((prev) => (prev + 1) % n)
+                    }}
+                />
+            )
+        if (image) return <img src={image} alt={it.title || ""} />
+        return (
+            <div className="ftw-ph">
+                <b>{String(i + 1).padStart(2, "0")}</b>
+                <span>capture goes here</span>
+            </div>
+        )
+    }
+
+    return (
+        <div className="ftw">
+            <style>{FTW_CSS}</style>
+            <div className="ftw-shell">
+                <div className="ftw-top">
+                    <div className="ftw-head">
+                        <a className="ftw-back" href={backHref} aria-label="Back">
+                            ‹
+                        </a>
+                    </div>
+                    <div className="ftw-title">
+                        <h1>
+                            {String(heading)
+                                .split("")
+                                .map((ch, i) => (
+                                    <span key={i} style={drift(i)}>
+                                        {ch}
+                                    </span>
+                                ))}
+                        </h1>
+                        {sub ? <p className="ftw-sub">{sub}</p> : null}
+                    </div>
+                    <div className="ftw-soon">{soon}</div>
+                </div>
+
+                <div className="ftw-stage">
+                    <button
+                        type="button"
+                        className="ftw-arrow prev"
+                        aria-label="Previous"
+                        onClick={() => setActive((p) => (p - 1 + n) % n)}
+                    >
+                        ‹
+                    </button>
+                    <div className="ftw-frame">
+                        {items.map((it, i) => {
+                            const cls = "ftw-card" + (i === current ? " on" : "")
+                            const href = (it.href || "").trim()
+                            if (!href)
+                                return (
+                                    <div className={cls} key={i}>
+                                        {mediaFor(it, i)}
+                                    </div>
+                                )
+                            const external = /^https?:\/\//i.test(href)
+                            return (
+                                <a
+                                    className={cls}
+                                    key={i}
+                                    href={href}
+                                    aria-label={it.title || "item " + (i + 1)}
+                                    target={external ? "_blank" : undefined}
+                                    rel={external ? "noopener noreferrer" : undefined}
+                                >
+                                    {mediaFor(it, i)}
+                                </a>
+                            )
+                        })}
+                    </div>
+                    <button
+                        type="button"
+                        className="ftw-arrow next"
+                        aria-label="Next"
+                        onClick={() => setActive((p) => (p + 1) % n)}
+                    >
+                        ›
+                    </button>
+                </div>
+
+                <div className="ftw-caption">
+                    {items.map((it, i) => (
+                        <div className={"ftw-cap" + (i === current ? " on" : "")} key={i}>
+                            <h2>{it.title}</h2>
+                            <p>{it.note}</p>
+                            <i>{it.meta}</i>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="ftw-dots">
+                    {items.map((it, i) => (
+                        <button
+                            key={i}
+                            type="button"
+                            aria-label={it.title || "item " + (i + 1)}
+                            className={"ftw-dot" + (i === current ? " on" : "")}
+                            onClick={() => setActive(i)}
+                        />
+                    ))}
+                </div>
+            </div>
+        </div>
+    )
+}
+
+FunThingsWheel.displayName = "Fun Things Wheel"
+
+addPropertyControls(FunThingsWheel, {
+    heading: { type: ControlType.String, title: "Heading", defaultValue: "Fun Things" },
+    sub: {
+        type: ControlType.String,
+        title: "Subtitle",
+        defaultValue: "Little experiments, built for fun.",
+    },
+    soon: { type: ControlType.String, title: "Top right", defaultValue: "MORE COMING SOON…" },
+    backHref: { type: ControlType.String, title: "Back link", defaultValue: "/" },
+    items: {
+        type: ControlType.Array,
+        title: "Items",
+        control: {
+            type: ControlType.Object,
+            controls: {
+                title: { type: ControlType.String, title: "Project name", defaultValue: "Untitled" },
+                note: { type: ControlType.String, title: "Description", defaultValue: "", displayTextArea: true },
+                meta: { type: ControlType.String, title: "Tag / year", defaultValue: "" },
+                href: {
+                    type: ControlType.String,
+                    title: "Link",
+                    defaultValue: "",
+                    placeholder: "/page or https://…",
+                },
+                video: { type: ControlType.File, title: "Video", allowedFileTypes: ["mp4", "webm", "mov"] },
+                image: { type: ControlType.ResponsiveImage, title: "Image" },
+            },
+        },
+        defaultValue: [
+            { title: "Study Room", note: "A 3D room that remembers what you were working on.", meta: "Three.js · 2026" },
+            { title: "NYC Coin Rush", note: "Night-time Manhattan, and a lot of coins to collect.", meta: "Three.js · 2026" },
+            { title: "Wanaka Cover", note: "A skill that turns a player's game into a cover.", meta: "AI skill · 2026" },
+        ],
+    },
+})
+
+/* ------------------------------------------------------------------
+   withEdgeGlow — turns a card's flat hover border into a light that
+   runs clockwise around the edge. It reads whatever colour the card's
+   own hover variant already sets, so each card keeps its own colour.
+   Apply it to one layer per breakpoint; it decorates every card on
+   the page.
+------------------------------------------------------------------ */
+
+const PF_EDGE_ID = "pf-edge-glow"
+
+const PF_EDGE_CSS = `
+@property --pf-edge-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes pf-edge-orbit { to { --pf-edge-angle: 360deg; } }
+
+.pf-edge-host::before, .pf-edge-host::after {
+  content: ""; position: absolute; pointer-events: none; opacity: 0;
+  transition: opacity .4s ease;
+  animation: pf-edge-orbit var(--pf-edge-speed, 3s) linear infinite;
+}
+/* the soft bloom spilling outside the card, travelling with the head */
+.pf-edge-host::before {
+  inset: calc(var(--pf-edge-bloom, 16px) * -1);
+  border-radius: calc(var(--pf-edge-radius, 16px) + var(--pf-edge-bloom, 16px));
+  background: conic-gradient(from var(--pf-edge-angle),
+    transparent 0 1%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 35%, transparent) 4%,
+    var(--pf-edge-color, #fff) 7%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 50%, transparent) 11%,
+    transparent 19%);
+  filter: blur(14px);
+}
+/* the crisp head of the light, masked down to the border ring itself */
+.pf-edge-host::after {
+  inset: -1.5px; padding: 1.5px;
+  border-radius: calc(var(--pf-edge-radius, 16px) + 1.5px);
+  background: conic-gradient(from var(--pf-edge-angle),
+    transparent 0 1%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 50%, transparent) 3%,
+    color-mix(in srgb, white 70%, var(--pf-edge-color, #fff)) 6%,
+    var(--pf-edge-color, #fff) 9%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 40%, transparent) 14%,
+    transparent 22%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  filter: blur(.4px) drop-shadow(0 0 5px var(--pf-edge-color, #fff));
+}
+.pf-edge-host.pf-on::before { opacity: .85; }
+.pf-edge-host.pf-on::after { opacity: 1; }
+
+/* Framer's own flat hover border stays, but drops back to a dim base ring
+   so the travelling head reads as the bright part of the edge */
+.pf-edge-host.pf-on > a[data-border="true"]::after {
+  opacity: .3; transition: opacity .4s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-edge-host::before, .pf-edge-host::after { animation: none; }
+  .pf-edge-host.pf-on > a[data-border="true"]::after { opacity: 1; }
+}
+`
+
+function pfInstallEdgeGlow() {
+    if (typeof document === "undefined") return
+    if (document.getElementById(PF_EDGE_ID)) return
+
+    const style = document.createElement("style")
+    style.id = PF_EDGE_ID
+    style.textContent = PF_EDGE_CSS
+    document.head.appendChild(style)
+
+    /* a project card: a Framer link big enough to be a card, sitting in
+       its own layout container — that container carries the glow, because
+       the card itself clips its own overflow */
+    const isCard = (el) =>
+        el &&
+        el.tagName === "A" &&
+        String(el.className).indexOf("framer-") === 0 &&
+        el.offsetWidth > 200 &&
+        el.offsetHeight > 120
+
+    /* Framer wraps each card in clip boxes that hug its exact size, which
+       would cut the glow off at the edge. The card already clips its own
+       content, so opening those wrappers up changes nothing but the spill. */
+    const unclip = (card) => {
+        const cr = card.getBoundingClientRect()
+        let p = card.parentElement
+        for (let i = 0; i < 4 && p && p !== document.body; i++) {
+            const s = getComputedStyle(p)
+            if (s.overflow !== "visible") {
+                const pr = p.getBoundingClientRect()
+                if (
+                    Math.abs(pr.width - cr.width) < 3 &&
+                    Math.abs(pr.height - cr.height) < 3
+                ) {
+                    p.style.overflow = "visible"
+                } else break
+            }
+            p = p.parentElement
+        }
+    }
+
+    const host = (card) => {
+        const h = card.parentElement
+        if (!h) return null
+        if (!h.classList.contains("pf-edge-host")) {
+            if (getComputedStyle(h).position === "static") h.style.position = "relative"
+            h.classList.add("pf-edge-host")
+            unclip(card)
+        }
+        return h
+    }
+
+    /* Framer tweens --border-color in from transparent, so the first
+       non-transparent frame is a muddy near-black. Follow the value until
+       it settles, and only light up once the real colour has arrived. */
+    let pfToken = 0
+    const alphaOf = (c) => {
+        const m = /rgba?\(([^)]+)\)/.exec(c)
+        if (!m) return 1
+        const p = m[1].split(",").map((v) => parseFloat(v))
+        return p.length > 3 ? p[3] : 1
+    }
+
+    const sync = (card, h) => {
+        const mine = ++pfToken
+        h.pfToken = mine
+        let last = null
+        let stable = 0
+        let frames = 0
+        const step = () => {
+            if (h.pfToken !== mine) return
+            const cs = getComputedStyle(card)
+            const c = cs.getPropertyValue("--border-color").trim()
+            h.style.setProperty("--pf-edge-radius", cs.borderTopLeftRadius || "16px")
+            if (c && c !== "transparent" && alphaOf(c) >= 0.5) {
+                h.style.setProperty("--pf-edge-color", c)
+                h.classList.add("pf-on")
+            }
+            if (c === last) stable++
+            else {
+                stable = 0
+                last = c
+            }
+            frames++
+            if (stable < 10 && frames < 120) requestAnimationFrame(step)
+        }
+        step()
+    }
+
+    document.addEventListener(
+        "pointerover",
+        (e) => {
+            const card = e.target && e.target.closest ? e.target.closest("a") : null
+            if (!isCard(card)) return
+            const h = host(card)
+            if (h) sync(card, h)
+        },
+        true
+    )
+
+    document.addEventListener(
+        "pointerout",
+        (e) => {
+            const card = e.target && e.target.closest ? e.target.closest("a") : null
+            if (!isCard(card)) return
+            if (e.relatedTarget && card.contains(e.relatedTarget)) return
+            const h = card.parentElement
+            if (h) {
+                h.pfToken = -1
+                h.classList.remove("pf-on")
+            }
+        },
+        true
+    )
+}
+
+export function withEdgeGlow(Component): ComponentType {
+    return (props) => {
+        useEffect(() => {
+            if (RenderTarget.current() === RenderTarget.canvas) return
+            pfInstallEdgeGlow()
+        }, [])
+        return <Component {...props} />
+    }
+}
