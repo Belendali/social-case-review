@@ -682,47 +682,6 @@ function pfInstallEdgeGlow() {
         return p.length > 3 ? p[3] : 1
     }
 
-    /* temporary: a readout in the corner saying what the pointer found,
-       so a card that stays dark can be explained */
-    const PF_DEBUG = true
-    let pfBadge = null
-    const say = (text) => {
-        if (!PF_DEBUG) return
-        if (!pfBadge) {
-            pfBadge = document.createElement("div")
-            pfBadge.style.cssText =
-                "position:fixed;left:8px;bottom:8px;z-index:2147483647;" +
-                "font:11px/1.45 ui-monospace,monospace;color:#8f8;" +
-                "background:rgba(0,0,0,.86);padding:6px 9px;border-radius:6px;" +
-                "max-width:74vw;white-space:pre-wrap;pointer-events:none"
-            document.body.appendChild(pfBadge)
-        }
-        pfBadge.textContent = text
-    }
-    const describe = (el) => {
-        if (!el) return "none"
-        const cs = getComputedStyle(el)
-        return (
-            el.tagName +
-            "." +
-            String(el.className || "").slice(0, 34) +
-            " " +
-            Math.round(el.offsetWidth) +
-            "x" +
-            Math.round(el.offsetHeight) +
-            " var=" +
-            (cs.getPropertyValue("--border-color").trim() || "-") +
-            " bd=" +
-            cs.borderTopWidth +
-            "/" +
-            cs.borderTopColor +
-            " ol=" +
-            cs.outlineWidth +
-            "/" +
-            cs.outlineColor
-        )
-    }
-
     /* the hover ring can be Framer's own border variable, a real border,
        an outline or an inset shadow — take whichever the card uses */
     const colorOf = (el) => {
@@ -832,12 +791,6 @@ function pfInstallEdgeGlow() {
                the tween, so a steady reading only ends the watch once the
                real colour has actually arrived */
             if (frames < 150 && (!lit || stable < 10)) requestAnimationFrame(step)
-            else
-                say(
-                    (lit ? "lit " + last : "NO RING after " + frames + " frames") +
-                        "\n" +
-                        chain.map(describe).join("\n")
-                )
         }
         step()
     }
