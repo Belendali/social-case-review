@@ -353,53 +353,56 @@ const PF_EDGE_CSS = `
 @property --pf-edge-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 @keyframes pf-edge-orbit { to { --pf-edge-angle: 360deg; } }
 
-.pf-edge-host::before, .pf-edge-host::after {
-  content: ""; position: absolute; pointer-events: none; opacity: 0;
-  transition: opacity .4s ease;
-  animation: pf-edge-orbit var(--pf-edge-speed, 3s) linear infinite;
+/* The ring lives INSIDE the card: every card sits in a wrapper that clips
+   flush to its own box, so anything drawn outside the card is cut off. */
+.pf-edge-ring {
+  position: absolute; inset: 0; pointer-events: none; z-index: 40;
+  border-radius: var(--pf-edge-radius, 16px); overflow: hidden;
 }
-/* the soft bloom that spills outside the card, travelling with the head */
-.pf-edge-host::before {
-  inset: calc(var(--pf-edge-bloom, 16px) * -1);
-  border-radius: calc(var(--pf-edge-radius, 16px) + var(--pf-edge-bloom, 16px));
-  background: conic-gradient(from var(--pf-edge-angle),
-    transparent 0 1%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 30%, transparent) 4%,
-    var(--pf-edge-color, #fff) 7%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 45%, transparent) 11%,
-    transparent 18%);
-  filter: blur(16px);
-}
-/* the crisp head of the light, masked down to the border ring itself */
-.pf-edge-host::after {
-  inset: -1.5px; padding: 1.5px;
-  border-radius: calc(var(--pf-edge-radius, 16px) + 1.5px);
-  background: conic-gradient(from var(--pf-edge-angle),
-    transparent 0 1%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 45%, transparent) 3.5%,
-    color-mix(in srgb, white 65%, var(--pf-edge-color, #fff)) 6%,
-    var(--pf-edge-color, #fff) 8.5%,
-    color-mix(in srgb, var(--pf-edge-color, #fff) 35%, transparent) 13%,
-    transparent 20%);
+.pf-edge-ring::before, .pf-edge-ring::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  opacity: 0; transition: opacity .4s ease;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
-  filter: blur(.5px);
+  animation: pf-edge-orbit var(--pf-edge-speed, 3s) linear infinite;
 }
-.pf-edge-host.pf-on::before { opacity: 1; }
-.pf-edge-host.pf-on::after { opacity: 1; }
+/* soft bloom bleeding inward from the edge, travelling with the head */
+.pf-edge-ring::before {
+  padding: 22px;
+  background: conic-gradient(from var(--pf-edge-angle),
+    transparent 0 1%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 40%, transparent) 4%,
+    var(--pf-edge-color, #fff) 7%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 55%, transparent) 11%,
+    transparent 19%);
+  filter: blur(12px);
+}
+/* the crisp head of the light, sitting on the border line itself */
+.pf-edge-ring::after {
+  padding: 2px;
+  background: conic-gradient(from var(--pf-edge-angle),
+    transparent 0 1%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 50%, transparent) 3%,
+    color-mix(in srgb, white 70%, var(--pf-edge-color, #fff)) 6%,
+    var(--pf-edge-color, #fff) 9%,
+    color-mix(in srgb, var(--pf-edge-color, #fff) 40%, transparent) 14%,
+    transparent 22%);
+  filter: blur(.4px) drop-shadow(0 0 5px var(--pf-edge-color, #fff));
+}
+.pf-edge-ring.pf-on::before { opacity: .9; }
+.pf-edge-ring.pf-on::after { opacity: 1; }
 
 /* Framer's own flat hover border stays, but drops back to a dim base ring
    so the travelling head reads as the bright part of the edge */
-.pf-edge-host.pf-on > a[data-border="true"]::after {
-  opacity: .3;
-  transition: opacity .4s ease;
+a[data-border="true"]:has(> .pf-edge-ring.pf-on)::after {
+  opacity: .3; transition: opacity .4s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pf-edge-host::before, .pf-edge-host::after { animation: none; }
-  .pf-edge-host.pf-on > a[data-border="true"]::after { opacity: 1; }
+  .pf-edge-ring::before, .pf-edge-ring::after { animation: none; }
+  a[data-border="true"]:has(> .pf-edge-ring.pf-on)::after { opacity: 1; }
 }
 `
 
@@ -412,9 +415,7 @@ function pfInstallEdgeGlow() {
     style.textContent = PF_EDGE_CSS
     document.head.appendChild(style)
 
-    /* a project card: a Framer link big enough to be a card, sitting in
-       its own layout container — that container is what carries the glow,
-       because the card itself clips its own overflow */
+    /* a project card: a Framer link big enough to be a card */
     const isCard = (el) =>
         el &&
         el.tagName === "A" &&
@@ -422,14 +423,53 @@ function pfInstallEdgeGlow() {
         el.offsetWidth > 200 &&
         el.offsetHeight > 120
 
-    const host = (card) => {
-        const h = card.parentElement
-        if (!h) return null
-        if (!h.classList.contains("pf-edge-host")) {
-            if (getComputedStyle(h).position === "static") h.style.position = "relative"
-            h.classList.add("pf-edge-host")
+    const ringOf = (card) => {
+        let r = card.querySelector(":scope > .pf-edge-ring")
+        if (!r) {
+            r = document.createElement("div")
+            r.className = "pf-edge-ring"
+            card.appendChild(r)
+        } else if (r !== card.lastElementChild) {
+            card.appendChild(r)
         }
-        return h
+        return r
+    }
+
+    /* Framer tweens --border-color in from transparent, so the first
+       non-transparent frame is a muddy near-black. Follow the value until
+       it settles, and only light up once the real colour has arrived. */
+    let pfToken = 0
+    const alphaOf = (c) => {
+        const m = /rgba?\(([^)]+)\)/.exec(c)
+        if (!m) return 1
+        const p = m[1].split(",").map((v) => parseFloat(v))
+        return p.length > 3 ? p[3] : 1
+    }
+
+    const sync = (card, r) => {
+        const mine = ++pfToken
+        r.pfToken = mine
+        let last = null
+        let stable = 0
+        let frames = 0
+        const step = () => {
+            if (r.pfToken !== mine) return
+            const cs = getComputedStyle(card)
+            const c = cs.getPropertyValue("--border-color").trim()
+            r.style.setProperty("--pf-edge-radius", cs.borderTopLeftRadius || "16px")
+            if (c && c !== "transparent" && alphaOf(c) >= 0.5) {
+                r.style.setProperty("--pf-edge-color", c)
+                r.classList.add("pf-on")
+            }
+            if (c === last) stable++
+            else {
+                stable = 0
+                last = c
+            }
+            frames++
+            if (stable < 10 && frames < 120) requestAnimationFrame(step)
+        }
+        step()
     }
 
     document.addEventListener(
@@ -437,22 +477,7 @@ function pfInstallEdgeGlow() {
         (e) => {
             const card = e.target && e.target.closest ? e.target.closest("a") : null
             if (!isCard(card)) return
-            const h = host(card)
-            if (!h) return
-            /* the colour only exists once the hover variant has swapped in */
-            let tries = 0
-            const read = () => {
-                const cs = getComputedStyle(card)
-                const c = cs.getPropertyValue("--border-color").trim()
-                h.style.setProperty("--pf-edge-radius", cs.borderTopLeftRadius || "16px")
-                if (c && c !== "transparent" && c !== "rgba(0, 0, 0, 0)") {
-                    h.style.setProperty("--pf-edge-color", c)
-                    h.classList.add("pf-on")
-                    return
-                }
-                if (++tries < 25) requestAnimationFrame(read)
-            }
-            read()
+            sync(card, ringOf(card))
         },
         true
     )
@@ -463,7 +488,11 @@ function pfInstallEdgeGlow() {
             const card = e.target && e.target.closest ? e.target.closest("a") : null
             if (!isCard(card)) return
             if (e.relatedTarget && card.contains(e.relatedTarget)) return
-            if (card.parentElement) card.parentElement.classList.remove("pf-on")
+            const r = card.querySelector(":scope > .pf-edge-ring")
+            if (r) {
+                r.pfToken = -1
+                r.classList.remove("pf-on")
+            }
         },
         true
     )
